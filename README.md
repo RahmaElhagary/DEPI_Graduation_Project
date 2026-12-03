@@ -85,32 +85,50 @@ validation split is chronological (starting 2015-06-14). `Customers` is never
 used because it is unavailable at inference time.
 
 ## Model Training and Evaluation
-Run the baseline training and evaluation from the project root:
+Run model tuning, chronological validation, error analysis, final refitting,
+and test forecasting from the project root:
 
 ```bash
 python -m src.evaluation
 ```
 
-The script:
+The workflow compares a mean `DummyRegressor`, standardized Linear and Ridge
+regression, the previous `HistGradientBoostingRegressor` baseline, Random
+Forest, LightGBM, and XGBoost. Ridge and tree-model
+hyperparameters are tuned using three expanding-window `TimeSeriesSplit` folds,
+each with a 48-calendar-day validation window. Stores from a single date stay
+in the same fold. The final 48 days of labeled data (2015-06-14 to 2015-07-31)
+remain the model-comparison holdout; the Kaggle test data is used only for
+forecasting with the chosen model. RMSPE excludes zero-sales rows; negative
+predictions are clipped to zero.
 
-- Trains a `HistGradientBoostingRegressor` on the chronological training split
-  (before 2015-06-14) and evaluates it on the validation split
-  (2015-06-14 to 2015-07-31).
-- Computes MAE, RMSE, RMSPE (non-zero sales only), and R².
-- Refits the model on all labeled rows and forecasts the test period.
-- Logs parameters, metrics, the model, and reports to MLflow
-  (experiment `rossmann-sales-forecasting`).
+The selected model and detailed experiment/error-analysis report are saved to
+`reports/model_training_evaluation_report.md`. Other outputs include per-model
+validation artifacts and the selected full-data model under `models/`,
+validation and Kaggle-format test predictions under `predictions/`, CV and
+comparison tables and error-analysis CSVs under `reports/`, and residual and
+group-error plots under `reports/figures/`. Metrics, models, predictions, and
+the report are also logged to the local MLflow experiment
+`rossmann-sales-forecasting`.
 
-**Model settings:** `learning_rate=0.08`, `max_iter=120`, `max_leaf_nodes=31`,
-`l2_regularization=1.0`, `random_state=42`.
+Because these are regression models, classification accuracy is not defined.
+The table below reports each model's holdout R² (variance explained; higher is
+better) and RMSPE (the competition error metric; lower is better). RMSPE
+excludes zero-sales rows.
 
-**Outputs:**
+| Model | Validation R² | Validation RMSPE |
+|---|---:|---:|
+| LightGBM | 0.9430 (94.30%) | 14.33% |
+| XGBoost | 0.9437 (94.37%) | 14.43% |
+| Random Forest | 0.9400 (94.00%) | 14.86% |
+| HistGradientBoosting | 0.9377 (93.77%) | 15.42% |
+| Ridge Regression | 0.8748 (87.48%) | 21.16% |
+| Linear Regression | 0.8658 (86.58%) | 21.50% |
+| Dummy Baseline | -0.0096 (-0.96%) | 44.57% |
 
-- `models/hist_gradient_boosting.joblib`
-- `predictions/validation_predictions.parquet`
-- `predictions/test_predictions.csv` (Kaggle submission format)
-- `reports/evaluation_metrics.json`
-- `reports/evaluation_report.md`
+Generated model binaries, predictions, evaluation tables, figures, and the
+local MLflow database are ignored by Git to avoid committing large run
+artifacts. The Markdown evaluation report remains versionable.
 
 View the tracked experiments with MLflow:
 
@@ -118,31 +136,14 @@ View the tracked experiments with MLflow:
 mlflow ui --backend-store-uri sqlite:///mlflow.db
 ```
 
-### Validation Results
-
-Fill these values from `reports/evaluation_metrics.json` after running the evaluation.
-
-| Metric | Value |
-|---|---:|
-| MAE | _TBD_ |
-| RMSE | _TBD_ |
-| RMSPE (non-zero sales) | _TBD_ |
-| R² | _TBD_ |
-
 ## Team Responsibilities
 - **Rahma** — Project Lead & Data Engineer
 - **Ahmed** — EDA, Visualization & MLflow Setup
 - **Ali** — Feature Engineering
-- **Elsaeed** — ML Modeling
-- **Mohammed** — Evaluation & Reporting
+- **Ali & Elsaeed** — ML Modeling
+- **Ali & Mohammed** — Evaluation & Reporting
 
 ## Project Status
-Data cleaning, EDA, feature engineering, baseline model training with MLflow
-tracking, and chronological validation are implemented.
-
-**Remaining work:**
-
-- Train and compare additional models (e.g., linear baseline, LightGBM/XGBoost).
-- Hyperparameter tuning with time-series cross-validation.
-- Residual/error analysis by store, month, and sales level.
-- Final model comparison table and evaluation report.
+Data cleaning, EDA, feature engineering, multi-model training, chronological
+cross-validation, final holdout comparison, error analysis, and report
+generation are implemented.

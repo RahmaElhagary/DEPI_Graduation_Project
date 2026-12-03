@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+
+/mlflow.db
+/mlflow.db-*
+/mlruns/
+
+/models/*.joblib
+/predictions/*.csv
+/predictions/*.parquet
+
+/reports/cross_validation_results.csv
+/reports/error_analysis_by_*.csv
+/reports/evaluation_metrics.json
+/reports/model_comparison.csv
+/reports/figures/validation_*.png

@@ -4,3 +4,8 @@ matplotlib
 pyarrow
 ipython
 ipykernel
+scikit-learn>=1.5
+lightgbm>=4.5
+xgboost>=2.1
+joblib
+mlflow>=2.18
