@@ -1,11 +1,9 @@
 numpy
 pandas
-matplotlib
 pyarrow
-ipython
-ipykernel
-scikit-learn>=1.5
-lightgbm>=4.5
-xgboost>=2.1
+scikit-learn
+lightgbm
 joblib
-mlflow>=2.18
+plotly
+streamlit>=1.50
+openpyxl
