@@ -14,5 +14,4 @@ __pycache__/
 /reports/model_comparison.csv
 /reports/figures/validation_*.png
 
-/models/*
-!/models/best_model.joblib
+/models/random_forest_validation.joblib
