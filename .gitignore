@@ -5,7 +5,6 @@ __pycache__/
 /mlflow.db-*
 /mlruns/
 
-/models/*.joblib
 /predictions/*.csv
 /predictions/*.parquet
 
@@ -14,3 +13,6 @@ __pycache__/
 /reports/evaluation_metrics.json
 /reports/model_comparison.csv
 /reports/figures/validation_*.png
+
+/models/*
+!/models/best_model.joblib
