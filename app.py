@@ -34,6 +34,38 @@ MODEL_RESULTS = pd.DataFrame(
 
 st.set_page_config(page_title="Rossmann Sales Forecasting", page_icon="📈", layout="wide")
 
+PALETTE = ["#4C9BE8", "#F2A541", "#5CC8A1", "#E4572E", "#A78BFA"]
+st.markdown(
+    """
+    <style>
+    .block-container {padding-top: 2rem; max-width: 1200px;}
+    h1 {font-weight: 700; letter-spacing: -0.5px;}
+    div[data-testid="stMetric"] {
+        background: rgba(128,128,128,0.10); border: 1px solid rgba(128,128,128,0.25);
+        border-radius: 14px; padding: 14px 18px;
+    }
+    div[data-testid="stMetricLabel"] p {font-size: 0.85rem; opacity: 0.75;}
+    div[data-testid="stMetricValue"] {font-size: 1.8rem; font-weight: 700;}
+    .stButton > button, .stDownloadButton > button {border-radius: 10px; font-weight: 600;}
+    div[data-testid="stPlotlyChart"] {
+        border: 1px solid rgba(128,128,128,0.25); border-radius: 14px; padding: 6px;
+    }
+    footer {visibility: hidden;}
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+def style(fig: go.Figure, title: str | None = None) -> go.Figure:
+    """Apply one consistent look to every chart."""
+    fig.update_layout(
+        colorway=PALETTE, title=title if title is not None else fig.layout.title.text,
+        margin=dict(t=60, l=10, r=10, b=10), hovermode="x unified",
+        legend=dict(orientation="h", y=1.12, x=0),
+    )
+    return fig
+
 
 # ------------------------------- data / model -------------------------------
 @st.cache_data(show_spinner=False)
@@ -93,7 +125,8 @@ def page_overview() -> None:
         f"**Forecast window:** {future['Date'].min():%Y-%m-%d} → {future['Date'].max():%Y-%m-%d}"
     )
     daily = train.groupby("Date", as_index=False)["Sales"].sum()
-    st.plotly_chart(px.line(daily, x="Date", y="Sales", title="Total daily sales, all stores"),
+    daily["Sales"] = daily["Sales"].rolling(7, min_periods=1).mean()
+    st.plotly_chart(style(px.line(daily, x="Date", y="Sales", title="Total sales, all stores (7-day average)")),
                     width="stretch")
 
 
@@ -104,11 +137,12 @@ def page_forecast() -> None:
     with st.spinner("Loading model..."):
         bundle = load_model()
 
-    c1, c2, c3 = st.columns([1, 2, 2])
-    store_id = c1.selectbox("Store", sorted(test["Store"].unique()))
-    dmin, dmax = test["Date"].min().date(), test["Date"].max().date()
-    dates = c2.date_input("Date range", (dmin, dmax), min_value=dmin, max_value=dmax)
-    promo = c3.radio("Promo scenario", ["As scheduled", "Force ON", "Force OFF"], horizontal=True)
+    with st.container(border=True):
+        c1, c2, c3 = st.columns([1, 2, 2])
+        store_id = c1.selectbox("Store", sorted(test["Store"].unique()))
+        dmin, dmax = test["Date"].min().date(), test["Date"].max().date()
+        dates = c2.date_input("Date range", (dmin, dmax), min_value=dmin, max_value=dmax)
+        promo = c3.radio("Promo scenario", ["As scheduled", "Force ON", "Force OFF"], horizontal=True)
     if len(dates) != 2:
         st.info("Pick both a start and an end date.")
         return
@@ -132,8 +166,8 @@ def page_forecast() -> None:
     fig = go.Figure()
     fig.add_scatter(x=hist["Date"], y=hist["Sales"], name="Actual (last 90 days)")
     fig.add_scatter(x=df["Date"], y=df["Predicted"], name="Forecast", line=dict(dash="dash"))
-    fig.update_layout(title=f"Store {store_id}", yaxis_title="Sales")
-    st.plotly_chart(fig, width="stretch")
+    fig.update_layout(yaxis_title="Sales")
+    st.plotly_chart(style(fig, f"Store {store_id}"), width="stretch")
 
     out = df[["Date", "Open", "Promo", "Predicted"]].round(0)
     st.download_button("⬇️ Download forecast (CSV)", out.to_csv(index=False).encode(),
@@ -145,14 +179,14 @@ def page_model() -> None:
     st.caption("Chronological holdout: last 48 days. Lower RMSPE is better.")
     st.dataframe(MODEL_RESULTS, width="stretch", hide_index=True)
     c1, c2 = st.columns(2)
-    c1.plotly_chart(px.bar(MODEL_RESULTS, x="Model", y="RMSPE", title="RMSPE (lower is better)"),
+    c1.plotly_chart(style(px.bar(MODEL_RESULTS, x="Model", y="RMSPE", title="RMSPE (lower is better)")),
                     width="stretch")
     bundle = load_model()
     if hasattr(bundle["model"], "feature_importances_"):
         imp = (pd.DataFrame({"Feature": bundle["features"], "Importance": bundle["model"].feature_importances_})
                .nlargest(10, "Importance").sort_values("Importance"))
-        c2.plotly_chart(px.bar(imp, x="Importance", y="Feature", orientation="h",
-                               title="Top 10 features"), width="stretch")
+        c2.plotly_chart(style(px.bar(imp, x="Importance", y="Feature", orientation="h",
+                               title="Top 10 features")), width="stretch")
 
 
 def _guess(columns, names, default=0):
@@ -212,12 +246,12 @@ def page_any_dataset() -> None:
 
 def show_results(res: dict) -> None:
     st.divider()
-    m, b = res["scores"]["model"], res["scores"]["naive_baseline"]
+    m = res["scores"]["model"]
     st.caption(f"Validated on the last {res['horizon']} days "
                f"({res['val_start']:%Y-%m-%d} → {res['last_date']:%Y-%m-%d}) · {res['n_groups']} group(s)")
     k = st.columns(4)
-    k[0].metric("RMSPE", f"{m['RMSPE']:.2%}", f"{m['RMSPE'] - b['RMSPE']:+.2%} vs naive", delta_color="inverse")
-    k[1].metric("MAE", f"{m['MAE']:,.0f}", f"{m['MAE'] - b['MAE']:+,.0f} vs naive", delta_color="inverse")
+    k[0].metric("RMSPE", f"{m['RMSPE']:.2%}")
+    k[1].metric("MAE", f"{m['MAE']:,.0f}")
     k[2].metric("RMSE", f"{m['RMSE']:,.0f}")
     k[3].metric("R²", f"{m['R2']:.3f}")
 
@@ -236,7 +270,7 @@ def show_results(res: dict) -> None:
         fig = go.Figure()
         fig.add_scatter(x=hist["Date"], y=hist["y"], name="Actual (last 90 days)")
         fig.add_scatter(x=fc["Date"], y=fc["Forecast"], name="Forecast", line=dict(dash="dash"))
-        st.plotly_chart(fig, width="stretch")
+        st.plotly_chart(style(fig, "Actual vs forecast"), width="stretch")
         out = res["forecast"].round({"Forecast": 2})
         st.download_button("⬇️ Download all forecasts (CSV)", out.to_csv(index=False).encode(),
                            "forecast.csv", "text/csv")
@@ -245,7 +279,7 @@ def show_results(res: dict) -> None:
         fig = go.Figure()
         fig.add_scatter(x=v["Date"], y=v["y"], name="Actual")
         fig.add_scatter(x=v["Date"], y=v["Predicted"], name="Predicted", line=dict(dash="dash"))
-        st.plotly_chart(fig, width="stretch")
+        st.plotly_chart(style(fig, "Validation: actual vs predicted"), width="stretch")
 
 
 PAGES = {
@@ -254,5 +288,7 @@ PAGES = {
     "🔮 Store Forecast": page_forecast,
     "📤 Any Dataset": page_any_dataset,
 }
-choice = st.sidebar.radio("Navigation", list(PAGES))
+st.sidebar.markdown("### 📈 Rossmann Forecasting")
+st.sidebar.caption("DEPI Graduation Project")
+choice = st.sidebar.radio("Navigation", list(PAGES), label_visibility="collapsed")
 PAGES[choice]()
