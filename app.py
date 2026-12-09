@@ -1,4 +1,4 @@
-"""Rossmann Sales Forecasting: simplified Streamlit UI.
+"""Rossmann Sales Forecasting: Streamlit UI.
 
 Run from the project root:  streamlit run app.py
 """
@@ -61,8 +61,8 @@ def style(fig: go.Figure, title: str | None = None) -> go.Figure:
     """Apply one consistent look to every chart."""
     fig.update_layout(
         colorway=PALETTE, title=title if title is not None else fig.layout.title.text,
-        margin=dict(t=60, l=10, r=10, b=10), hovermode="x unified",
-        legend=dict(orientation="h", y=1.12, x=0),
+        margin=dict(t=80, l=10, r=10, b=10), hovermode="x unified",
+        legend=dict(orientation="h", x=1, xanchor="right", y=1.0, yanchor="bottom"),
     )
     return fig
 
@@ -112,7 +112,7 @@ def predict(bundle: dict, df: pd.DataFrame) -> np.ndarray:
 # ---------------------------------- pages -----------------------------------
 def page_overview() -> None:
     st.title("📈 Retail Demand Forecasting")
-    st.caption("Rossmann Store Sales · DEPI Graduation Project")
+    st.caption("Rossmann Store Sales")
     train, future = load_train(), load_future()
 
     c1, c2, c3, c4 = st.columns(4)
@@ -289,6 +289,5 @@ PAGES = {
     "📤 Any Dataset": page_any_dataset,
 }
 st.sidebar.markdown("### 📈 Rossmann Forecasting")
-st.sidebar.caption("DEPI Graduation Project")
 choice = st.sidebar.radio("Navigation", list(PAGES), label_visibility="collapsed")
 PAGES[choice]()
