@@ -12,8 +12,6 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from src.generic_forecast import ForecastConfig, read_table, run_forecast
-
 ROOT = Path(__file__).resolve().parent
 CLEANED = ROOT / "data" / "cleaned"
 PROCESSED = ROOT / "data" / "processed"
@@ -189,104 +187,73 @@ def page_model() -> None:
                                title="Top 10 features")), width="stretch")
 
 
-def _guess(columns, names, default=0):
-    low = {c.lower().replace("_", "").replace(" ", ""): i for i, c in enumerate(columns)}
-    return next((low[n] for n in names if n in low), default)
+DAY_NAMES = {1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri", 6: "Sat", 7: "Sun"}
 
 
-def page_any_dataset() -> None:
-    st.title("📤 Forecast Any Dataset")
-    st.caption("Upload daily data → the app trains a model, validates it, and forecasts the future.")
-    demo = st.radio("Data source", ["Rossmann demo", "Upload my own data"], horizontal=True) == "Rossmann demo"
-
-    future_df, horizon = None, 28
-    if demo:
-        df, future_df = load_train(), load_future()
-        date_col, target_col, group_col = "Date", "Sales", "Store"
-        extras = ["Open", "Promo", "StateHoliday", "SchoolHoliday"]
-        st.success("Rossmann demo: 1,115 stores · history + known future promos/holidays.")
-    else:
-        up = st.file_uploader("History file (CSV / Parquet / Excel)", type=["csv", "parquet", "xlsx", "xls"])
-        up_future = st.file_uploader("Optional: future file (dates to forecast + known columns)",
-                                     type=["csv", "parquet", "xlsx", "xls"])
-        if up is None:
-            st.info("Upload a file to start.")
-            return
-        df = read_table(up)
-        future_df = read_table(up_future) if up_future is not None else None
-        cols = list(df.columns)
-        c1, c2, c3 = st.columns(3)
-        date_col = c1.selectbox("Date column", cols, index=_guess(cols, ["date", "ds", "day", "datetime"]))
-        target_col = c2.selectbox("Target (what to predict)", cols,
-                                  index=_guess(cols, ["sales", "y", "target", "revenue", "demand"], min(1, len(cols) - 1)))
-        gi = _guess(cols, ["store", "storeid", "item", "sku", "product", "group"], -1)
-        group_col = c3.selectbox("Group (optional)", ["— none —"] + cols, index=gi + 1 if gi >= 0 else 0)
-        group_col = None if group_col == "— none —" else group_col
-        others = [c for c in cols if c not in (date_col, target_col, group_col)]
-        extras = st.multiselect("Extra columns known in advance (optional)", others)
-        if future_df is None:
-            horizon = st.slider("Forecast horizon (days)", 7, 90, 28)
-        st.dataframe(df.head(5), width="stretch", hide_index=True)
-
-    if st.button("🚀 Train & Forecast", type="primary"):
-        cfg = ForecastConfig(date_col=date_col, target_col=target_col, group_col=group_col,
-                             extra_cols=extras, horizon=horizon)
-        try:
-            with st.spinner("Training and forecasting (about 30–60 seconds)..."):
-                st.session_state["gf_result"] = run_forecast(df, cfg, future_df)
-        except ValueError as exc:
-            st.session_state.pop("gf_result", None)
-            st.error(str(exc))
-            return
-
-    res = st.session_state.get("gf_result")
-    if res is not None:
-        show_results(res)
+@st.cache_data(show_spinner=False)
+def load_open_days() -> pd.DataFrame:
+    """Open-day sales joined with store type and assortment (closed days have zero sales)."""
+    train = pd.read_parquet(CLEANED / "train_cleaned.parquet")
+    store = pd.read_parquet(CLEANED / "store_cleaned.parquet")[["Store", "StoreType", "Assortment"]]
+    return train[train["Open"] == 1].merge(store, on="Store", how="left")
 
 
-def show_results(res: dict) -> None:
-    st.divider()
-    m = res["scores"]["model"]
-    st.caption(f"Validated on the last {res['horizon']} days "
-               f"({res['val_start']:%Y-%m-%d} → {res['last_date']:%Y-%m-%d}) · {res['n_groups']} group(s)")
+def page_statistics() -> None:
+    st.title("📊 Sales Statistics")
+    st.caption("Open days only. Closed days have zero sales and would distort the averages.")
+    df = load_open_days()
+
+    with st.container(border=True):
+        f1, f2 = st.columns(2)
+        types = sorted(df["StoreType"].astype(str).unique())
+        assort = sorted(df["Assortment"].astype(str).unique())
+        sel_types = f1.multiselect("Store type", types, default=types)
+        sel_assort = f2.multiselect("Assortment", assort, default=assort)
+    df = df[df["StoreType"].astype(str).isin(sel_types) & df["Assortment"].astype(str).isin(sel_assort)]
+    if df.empty:
+        st.warning("No data for the selected filters.")
+        return
+
+    promo_avg = df.groupby("Promo")["Sales"].mean()
+    lift = promo_avg.get(1, np.nan) / promo_avg.get(0, np.nan) - 1
     k = st.columns(4)
-    k[0].metric("RMSPE", f"{m['RMSPE']:.2%}")
-    k[1].metric("MAE", f"{m['MAE']:,.0f}")
-    k[2].metric("RMSE", f"{m['RMSE']:,.0f}")
-    k[3].metric("R²", f"{m['R2']:.3f}")
+    k[0].metric("Average daily sales", f"{df['Sales'].mean():,.0f}")
+    k[1].metric("Median daily sales", f"{df['Sales'].median():,.0f}")
+    k[2].metric("Highest daily sales", f"{df['Sales'].max():,.0f}")
+    k[3].metric("Promo vs no promo", f"{lift:+.0%}" if pd.notna(lift) else "n/a")
 
-    groups = sorted(res["forecast"]["grp"].unique(), key=lambda g: (len(str(g)), str(g)))
-    pick = st.selectbox("Show", ["All groups (total)"] + groups)
+    c1, c2 = st.columns(2)
+    dow = df.groupby("DayOfWeek", as_index=False)["Sales"].mean()
+    dow["Day"] = dow["DayOfWeek"].map(DAY_NAMES)
+    c1.plotly_chart(style(px.bar(dow, x="Day", y="Sales", title="Average sales by day of week")),
+                    width="stretch")
+    sunday_stores = df.loc[df["DayOfWeek"] == 7, "Store"].nunique()
+    c1.caption(f"Sunday: only {sunday_stores} stores open, so it is not comparable with other days.")
 
-    def agg(frame, cols):
-        f = frame if pick.startswith("All") else frame[frame["grp"] == pick]
-        return f.groupby("Date", as_index=False)[cols].sum()
+    promo = promo_avg.rename(index={0: "No promo", 1: "Promo"}).reset_index()
+    c2.plotly_chart(style(px.bar(promo, x="Promo", y="Sales", title="Average sales: promo vs no promo")),
+                    width="stretch")
+    c2.caption("Descriptive comparison, not a proof that promotions cause the difference.")
 
-    t1, t2 = st.tabs(["Forecast", "Validation"])
-    with t1:
-        hist = agg(res["history"], ["y"])
-        hist = hist[hist["Date"] >= res["last_date"] - pd.Timedelta(days=90)]
-        fc = agg(res["forecast"], ["Forecast"])
-        fig = go.Figure()
-        fig.add_scatter(x=hist["Date"], y=hist["y"], name="Actual (last 90 days)")
-        fig.add_scatter(x=fc["Date"], y=fc["Forecast"], name="Forecast", line=dict(dash="dash"))
-        st.plotly_chart(style(fig, "Actual vs forecast"), width="stretch")
-        out = res["forecast"].round({"Forecast": 2})
-        st.download_button("⬇️ Download all forecasts (CSV)", out.to_csv(index=False).encode(),
-                           "forecast.csv", "text/csv")
-    with t2:
-        v = agg(res["valid"], ["y", "Predicted"])
-        fig = go.Figure()
-        fig.add_scatter(x=v["Date"], y=v["y"], name="Actual")
-        fig.add_scatter(x=v["Date"], y=v["Predicted"], name="Predicted", line=dict(dash="dash"))
-        st.plotly_chart(style(fig, "Validation: actual vs predicted"), width="stretch")
+    c3, c4 = st.columns(2)
+    stype = df.groupby(df["StoreType"].astype(str), as_index=False)["Sales"].mean()
+    c3.plotly_chart(style(px.bar(stype, x="StoreType", y="Sales", title="Average sales by store type")),
+                    width="stretch")
+    c4.plotly_chart(style(px.histogram(df.sample(min(len(df), 100_000), random_state=1), x="Sales",
+                                       nbins=60, title="Sales distribution (right-skewed)")),
+                    width="stretch")
+
+    monthly = df.set_index("Date")["Sales"].resample("MS").mean().reset_index()
+    st.plotly_chart(style(px.line(monthly, x="Date", y="Sales", title="Average sales per open day, by month")),
+                    width="stretch")
+
 
 
 PAGES = {
     "🏠 Overview": page_overview,
+    "📊 Statistics": page_statistics,
     "🏆 Model Comparison": page_model,
     "🔮 Store Forecast": page_forecast,
-    "📤 Any Dataset": page_any_dataset,
 }
 st.sidebar.markdown("### 📈 Rossmann Forecasting")
 choice = st.sidebar.radio("Navigation", list(PAGES), label_visibility="collapsed")
