@@ -76,6 +76,9 @@ The app (`app.py`) has four pages:
 
 - [Project Presentation](docs/Project_Presentation.pdf)
 - [Project Infographic](docs/Project_Infographic.png)
+- [Model Comparison Report](MODEL_COMPARISON_REPORT.md)
+- [MLflow Experiment Tracking Guide](MLFLOW_GUIDE.md)
+- [Presentation Charts & Talking Points (`img_presen_ml/`)](img_presen_ml/ML_Model_Comparison_Report.md)
 
 ## Libraries Used
 
@@ -141,16 +144,26 @@ python -m src.evaluation            # trains, compares, and saves models and rep
 
 `src.evaluation` tunes seven models and can take a long time.
 
-### 4. (Optional) View MLflow experiments
+### 4. Rebuild or View MLflow Experiments & Presentation Charts
+
+Rebuild the complete 7-model MLflow experiment and `img_presen_ml/` presentation charts from the saved model artifacts (without retraining):
 
 ```bash
-mlflow ui --backend-store-uri sqlite:///mlflow.db
+python -m src.mlflow_tracking
 ```
 
-### 5. (Optional) Run the tests
+Start the MLflow UI:
 
 ```bash
-python -m unittest tests.test_evaluation tests.test_historical_features
+mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000
+```
+
+See [MLFLOW_GUIDE.md](MLFLOW_GUIDE.md) and [MODEL_COMPARISON_REPORT.md](MODEL_COMPARISON_REPORT.md) for full details.
+
+### 5. Run the tests
+
+```bash
+python -m unittest tests.test_evaluation tests.test_historical_features tests.test_mlflow_tracking
 ```
 
 ## Repository Structure
@@ -172,7 +185,9 @@ DEPI_Graduation_Project/
 ├── src/
 │   ├── feature_engineering/
 │   ├── evaluation.py
-│   └── generic_forecast.py
+│   ├── generic_forecast.py
+│   ├── mlflow_tracking.py
+│   └── presentation_visualizations.py
 │
 ├── models/
 │
@@ -180,12 +195,16 @@ DEPI_Graduation_Project/
 │
 ├── reports/
 │
+├── img_presen_ml/        # High-res (300 DPI) presentation charts & report
+│
 ├── tests/
 │
 ├── docs/
 │   ├── Project_Presentation.pdf
 │   └── Project_Infographic.png
 │
+├── MLFLOW_GUIDE.md
+├── MODEL_COMPARISON_REPORT.md
 └── README.md
 ```
 

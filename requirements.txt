@@ -3,7 +3,10 @@ pandas
 pyarrow
 scikit-learn
 lightgbm
+xgboost
 joblib
+matplotlib
+mlflow>=3.0
 plotly
 streamlit>=1.50
 openpyxl

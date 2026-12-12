@@ -2,6 +2,7 @@
 
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -481,56 +482,16 @@ feature schema are recreated on every run.
 
 
 def _log_mlflow_run(
-    metrics: dict[str, Any],
-    selected_model: str,
-    selected_params: dict[str, Any],
-    feature_count: int,
-    validation_model: Any,
-    final_model: Any,
-) -> None:
-    import mlflow
-    import mlflow.sklearn
+    training_durations: dict[str, float] | None = None,
+) -> dict[str, Any]:
+    """Delegate experiment tracking to the modular 7-model MLflow tracker."""
+    from src.mlflow_tracking import log_rossmann_mlflow_experiment
 
-    mlflow.set_tracking_uri(f"sqlite:///{(ROOT / 'mlflow.db').as_posix()}")
-    mlflow.set_experiment("rossmann-sales-forecasting")
-    with mlflow.start_run(run_name="chronological-model-comparison"):
-        mlflow.log_params({
-            "selected_model": selected_model,
-            "selected_parameters": json.dumps(selected_params, sort_keys=True),
-            "feature_count": feature_count,
-            "cv_splits": CV_SPLITS,
-            "cv_test_size_days": FORECAST_HORIZON_DAYS,
-            "validation_start": metrics["validation_start"],
-            "validation_end": metrics["validation_end"],
-            "random_state": RANDOM_STATE,
-        })
-        mlflow.log_metrics({
-            name: value for name, value in metrics.items()
-            if isinstance(value, (int, float)) and np.isfinite(value)
-        })
-        mlflow.sklearn.log_model(
-            validation_model,
-            artifact_path="validation_model",
-            serialization_format="cloudpickle",
-        )
-        mlflow.sklearn.log_model(
-            final_model,
-            artifact_path="final_model",
-            serialization_format="cloudpickle",
-        )
-        artifact_paths = [
-            REPORT_DIR / "model_comparison.csv",
-            REPORT_DIR / "cross_validation_results.csv",
-            REPORT_DIR / "evaluation_metrics.json",
-            REPORT_DIR / "error_analysis_by_store.csv",
-            REPORT_DIR / "error_analysis_by_month.csv",
-            REPORT_DIR / "error_analysis_by_sales_level.csv",
-            REPORT_DIR / "model_training_evaluation_report.md",
-            PREDICTION_DIR / "validation_predictions.parquet",
-        ]
-        artifact_paths.extend(FIGURE_DIR.glob("validation_*.png"))
-        for path in artifact_paths:
-            mlflow.log_artifact(str(path))
+    return log_rossmann_mlflow_experiment(
+        root_dir=ROOT,
+        reset_existing_runs=True,
+        training_durations=training_durations,
+    )
 
 
 def _markdown_table(
@@ -611,10 +572,13 @@ def run_evaluation() -> dict[str, Any]:
     validation_predictions[TARGET] = actual
     comparison_records = []
     validation_models = {}
+    training_durations: dict[str, float] = {}
     for model_name, tuning in best_by_model.items():
         print(f"Holdout evaluation: {model_name}", flush=True)
         model = _make_model(model_name, tuning["params"])
+        fit_start = time.perf_counter()
         model.fit(train[features], target)
+        training_durations[model_name] = round(time.perf_counter() - fit_start, 4)
         predicted = np.maximum(model.predict(valid[features]), 0)
         metrics = calculate_metrics(actual, predicted)
         validation_predictions[f"Predicted_{model_name}"] = predicted
@@ -698,14 +662,7 @@ def run_evaluation() -> dict[str, Any]:
     report_path = REPORT_DIR / "model_training_evaluation_report.md"
     report_path.write_text(report, encoding="utf-8")
 
-    _log_mlflow_run(
-        metrics,
-        selected_model,
-        selected_params,
-        len(features),
-        selected_validation_model,
-        final_model,
-    )
+    _log_mlflow_run(training_durations=training_durations)
 
     print(json.dumps(metrics, indent=2))
     print(f"Saved final model: {MODEL_DIR / 'best_model.joblib'}")
